@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ECG Sleep Staging - Cardiosomnography</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🫀 ECG Sleep Staging</h1>
+            <p class="subtitle">Expert-Level Cardiosomnography - Sleep Stage Classification from ECG</p>
+        </header>
+
+        <main>
+            <!-- Upload Section -->
+            <section class="card upload-section">
+                <h2>📁 Datei hochladen</h2>
+                <p class="info-text">Laden Sie eine .h5 oder .csv Datei mit EKG-Daten hoch</p>
+
+                <form id="uploadForm">
+                    <!-- File Upload -->
+                    <div class="form-group">
+                        <label for="fileInput" class="file-label">
+                            <span class="file-icon">📄</span>
+                            <span id="fileName">Datei auswählen (.h5 oder .csv)</span>
+                            <input type="file" id="fileInput" name="file" accept=".h5,.hdf5,.csv" required>
+                        </label>
+                    </div>
+
+                    <!-- Model Selection -->
+                    <div class="form-group">
+                        <label for="modelSelect">Modell auswählen:</label>
+                        <select id="modelSelect" name="model" required>
+                            <option value="primary_no_demographics" selected>Primary Model (ohne Demografie) - κ=0.718</option>
+                            <option value="primary">Primary Model (mit Demografie) - κ=0.724</option>
+                            <option value="realtime">Real-time Model - κ=0.703</option>
+                        </select>
+                        <p class="model-description" id="modelDescription">
+                            Near-best performance (κ=0.718), no demographics needed
+                        </p>
+                    </div>
+
+                    <!-- Demographics (conditional) -->
+                    <div id="demographicsSection" class="demographics-section" style="display: none;">
+                        <h3>Demografische Daten</h3>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="sexInput">Geschlecht:</label>
+                                <select id="sexInput" name="sex">
+                                    <option value="">Nicht angegeben</option>
+                                    <option value="0">Weiblich</option>
+                                    <option value="1">Männlich</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="ageInput">Alter (Jahre):</label>
+                                <input type="number" id="ageInput" name="age" min="0" max="120" step="1" placeholder="z.B. 35">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- CSV Specific Options -->
+                    <div id="csvOptions" class="csv-options" style="display: none;">
+                        <h3>CSV Optionen</h3>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="samplingRateInput">Sampling Rate (Hz):</label>
+                                <input type="number" id="samplingRateInput" name="sampling_rate" value="256" min="1" step="1">
+                            </div>
+                            <div class="form-group">
+                                <label for="midnightOffsetInput">Midnight Offset:</label>
+                                <input type="number" id="midnightOffsetInput" name="midnight_offset" value="0" step="0.01"
+                                       placeholder="0 = Mitternacht">
+                                <small>-1 = 24h vor Mitternacht, +1 = 24h nach Mitternacht</small>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Submit Button -->
+                    <button type="submit" class="btn-primary" id="submitBtn">
+                        <span class="btn-text">Analyse starten</span>
+                        <span class="btn-loader" style="display: none;">
+                            <span class="spinner"></span> Verarbeite...
+                        </span>
+                    </button>
+                </form>
+
+                <!-- Progress Bar -->
+                <div id="progressSection" class="progress-section" style="display: none;">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                    <p class="progress-text" id="progressText">Wird verarbeitet...</p>
+                </div>
+            </section>
+
+            <!-- Results Section -->
+            <section id="resultsSection" class="results-section" style="display: none;">
+                <!-- Summary Card -->
+                <div class="card">
+                    <h2>📊 Zusammenfassung</h2>
+                    <div class="summary-grid">
+                        <div class="summary-item">
+                            <span class="summary-label">Verwendetes Modell:</span>
+                            <span class="summary-value" id="usedModel">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Modell Genauigkeit (κ):</span>
+                            <span class="summary-value" id="modelKappa">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Gesamtaufzeichnung:</span>
+                            <span class="summary-value" id="totalTime">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Gesamtschlafzeit:</span>
+                            <span class="summary-value" id="totalSleep">-</span>
+                        </div>
+                        <div class="summary-item">
+                            <span class="summary-label">Schlafeffizienz:</span>
+                            <span class="summary-value" id="sleepEfficiency">-</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Hypnogram -->
+                <div class="card">
+                    <h2>📈 Hypnogramm</h2>
+                    <div id="hypnogram" class="hypnogram"></div>
+                </div>
+
+                <!-- Sleep Stages Table -->
+                <div class="card">
+                    <h2>🌙 Schlafstadien Analyse</h2>
+                    <div class="table-responsive">
+                        <table class="sleep-table">
+                            <thead>
+                                <tr>
+                                    <th>Schlafstadium</th>
+                                    <th>Epochen</th>
+                                    <th>Stunden</th>
+                                    <th>Minuten</th>
+                                    <th>% der Aufzeichnung</th>
+                                    <th>% des Schlafes</th>
+                                </tr>
+                            </thead>
+                            <tbody id="sleepStagesTable">
+                                <!-- Populated by JavaScript -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Additional Metrics -->
+                <div class="card">
+                    <h2>📉 Zusätzliche Metriken</h2>
+                    <div class="metrics-grid">
+                        <div class="metric-card">
+                            <div class="metric-icon">😴</div>
+                            <div class="metric-content">
+                                <h3>NREM Schlaf</h3>
+                                <p class="metric-value" id="nremTime">-</p>
+                                <p class="metric-label">N1 + N2 + N3</p>
+                            </div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-icon">🌊</div>
+                            <div class="metric-content">
+                                <h3>Tiefschlaf (N3)</h3>
+                                <p class="metric-value" id="deepSleepTime">-</p>
+                                <p class="metric-label">Slow Wave Sleep</p>
+                            </div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-icon">💭</div>
+                            <div class="metric-content">
+                                <h3>REM Schlaf</h3>
+                                <p class="metric-value" id="remTime">-</p>
+                                <p class="metric-label">Rapid Eye Movement</p>
+                            </div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-icon">👁️</div>
+                            <div class="metric-content">
+                                <h3>Wachzeit</h3>
+                                <p class="metric-value" id="wakeTime">-</p>
+                                <p class="metric-label">Wake</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Stage Distribution Chart -->
+                <div class="card">
+                    <h2>🥧 Verteilung der Schlafstadien</h2>
+                    <div id="stageDistribution" class="chart"></div>
+                </div>
+
+                <!-- Download Button -->
+                <div class="card">
+                    <button class="btn-secondary" id="downloadBtn">
+                        📥 Ergebnisse als JSON herunterladen
+                    </button>
+                </div>
+            </section>
+
+            <!-- Error Section -->
+            <section id="errorSection" class="error-section" style="display: none;">
+                <div class="card error-card">
+                    <h2>❌ Fehler</h2>
+                    <p id="errorMessage"></p>
+                    <button class="btn-secondary" onclick="location.reload()">Neu versuchen</button>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <p>
+                Basierend auf: Jones et al., "Expert-level sleep staging using an electrocardiography-only feed-forward neural network"<br>
+                <em>Computers in Biology and Medicine</em>, 2024
+            </p>
+            <p class="footer-note">
+                ⚠️ Nur für Forschungszwecke. Nicht für klinische Diagnosen verwenden.
+            </p>
+        </footer>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

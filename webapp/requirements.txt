@@ -1,0 +1,19 @@
+# ECG Sleep Staging Web Application Requirements
+
+# Web Framework
+Flask==3.0.0
+Werkzeug==3.0.1
+
+# Deep Learning
+torch>=2.3.0
+
+# Data Processing
+numpy>=1.24.0
+pandas>=2.0.0
+h5py>=3.9.0
+
+# Development
+python-dotenv==1.0.0
+
+# Note: For GPU support, install PyTorch with CUDA:
+# pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
